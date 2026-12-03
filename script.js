@@ -1,6 +1,6 @@
 
 // ========================================
-// CINEMATIC PROFILE SYSTEM
+// CYBERPUNK PROFILE SYSTEM
 // ========================================
 
 const CONFIG = {
@@ -15,8 +15,7 @@ const CONFIG = {
     },
 
     Music: {
-        volume: 0.10,
-        fadeDuration: 3000,
+        volume: 1.0,
         autoplay: true,
         loop: true
     },
@@ -39,7 +38,7 @@ document.addEventListener("DOMContentLoaded", () => {
     initializeMusic();
     initializeEffects();
 
-    console.log("PROFILE SYSTEM INITIALIZED");
+    console.log("[SYSTEM] CYBERPUNK PROFILE ONLINE");
 
 });
 
@@ -59,7 +58,7 @@ async function initializeBackground() {
         !Array.isArray(PHOTO_LIST)
     ) {
 
-        console.warn("photos.js not found.");
+        console.warn("[BACKGROUND] photos.js not found.");
         return;
 
     }
@@ -95,7 +94,11 @@ async function initializeBackground() {
 
             img.onerror = () => {
 
-                console.warn("Missing photo:", src);
+                console.warn(
+                    "[BACKGROUND] Missing photo:",
+                    src
+                );
+
                 resolve(null);
 
             };
@@ -110,7 +113,7 @@ async function initializeBackground() {
 
     if (!images.length) {
 
-        console.warn("No background photos found.");
+        console.warn("[BACKGROUND] No photos found.");
         return;
 
     }
@@ -150,9 +153,11 @@ async function initializeBackground() {
 
     layers[0].classList.add("active");
 
-    console.log(`${images.length} photos loaded.`);
+    console.log(
+        `[BACKGROUND] ${images.length} photos loaded.`
+    );
 
-    // Respect reduced motion preference
+    // Accessibility
 
     if (
         images.length < 2 ||
@@ -188,7 +193,7 @@ async function initializeBackground() {
 
 
 // ========================================
-// BACKGROUND MUSIC SYSTEM
+// AUTOMATIC BACKGROUND MUSIC SYSTEM
 // ========================================
 
 function initializeMusic() {
@@ -199,29 +204,29 @@ function initializeMusic() {
 
     if (!music) {
 
-        console.warn("bgMusic element not found.");
+        console.warn("[AUDIO] bgMusic not found.");
         return;
 
     }
 
-    music.volume = 0;
-    music.loop = config.loop;
+    // Audio configuration
 
-    let fadeTimer = null;
-
-    // Create music player
-
-    const control = document.createElement("button");
-
-    control.className = "music-control";
-    control.type = "button";
-
-    control.setAttribute(
-        "aria-label",
-        "Toggle music"
+    music.volume = Math.max(
+        0,
+        Math.min(1, config.volume)
     );
 
-    control.innerHTML = `
+    music.loop = config.loop;
+    music.autoplay = config.autoplay;
+    music.muted = false;
+
+    // Create Cyberpunk audio status indicator
+
+    const indicator = document.createElement("div");
+
+    indicator.className = "audio-status";
+
+    indicator.innerHTML = `
         <div class="visualizer" aria-hidden="true">
             <span></span>
             <span></span>
@@ -233,55 +238,64 @@ function initializeMusic() {
             CAN I CALL YOU TONIGHT?
             <br>
             <small id="musicStatus">
-                INITIALIZING...
+                AUDIO // INITIALIZING
             </small>
         </div>
     `;
 
-    document.body.appendChild(control);
+    document.body.appendChild(indicator);
 
-    const status = document.getElementById(
-        "musicStatus"
+    const status = indicator.querySelector(
+        "#musicStatus"
     );
 
-    // Smooth volume fade
+    // Update audio status
 
-    function fadeIn() {
+    function updateStatus(message, online = false) {
 
-        clearInterval(fadeTimer);
+        status.textContent = message;
 
-        const startVolume = music.volume;
-        const startTime = performance.now();
-
-        fadeTimer = setInterval(() => {
-
-            const progress = Math.min(
-                (performance.now() - startTime) /
-                Math.max(config.fadeDuration, 1),
-                1
-            );
-
-            music.volume = Math.max(
-                0,
-                Math.min(
-                    1,
-                    startVolume +
-                    (config.volume - startVolume)
-                    * progress
-                )
-            );
-
-            if (progress >= 1) {
-
-                clearInterval(fadeTimer);
-
-            }
-
-        }, 30);
+        indicator.classList.toggle(
+            "online",
+            online
+        );
 
     }
 
-    // Play music
+    // Music events
+
+    music.addEventListener("playing", () => {
+
+        updateStatus(
+            "NOW PLAYING // DAYGLOW",
+            true
+        );
+
+        console.log("[AUDIO] SYSTEM ONLINE");
+
+    });
+
+    music.addEventListener("pause", () => {
+
+        updateStatus("AUDIO // OFFLINE");
+
+    });
+
+    music.addEventListener("waiting", () => {
+
+        updateStatus("AUDIO // BUFFERING");
+
+    });
+
+    music.addEventListener("error", () => {
+
+        updateStatus("AUDIO // FILE ERROR");
+
+        console.error("[AUDIO] Unable to load music.mp3");
+
+    });
+
+    // Automatic playback
 
     async function playMusic() {
 
@@ -289,134 +303,47 @@ function initializeMusic() {
 
             await music.play();
 
-            return true;
+            updateStatus(
+                "NOW PLAYING // DAYGLOW",
+                true
+            );
 
         } catch (error) {
 
-            status.textContent =
-                music.error
-                    ? "AUDIO UNAVAILABLE"
-                    : "CLICK TO PLAY";
+            if (error.name === "NotAllowedError") {
+
+                updateStatus(
+                    "AUDIO // AUTOPLAY BLOCKED"
+                );
+
+            } else {
+
+                updateStatus(
+                    "AUDIO // PLAYBACK ERROR"
+                );
+
+            }
 
             console.warn(
-                "Playback:",
+                "[AUDIO]",
                 error.message
             );
 
-            return false;
-
         }
 
     }
 
-    // Music events
-
-    function onMusicPlaying() {
-
-        control.classList.add("playing");
-
-        status.textContent =
-            "NOW PLAYING • DAYGLOW";
-
-        document.removeEventListener(
-            "click",
-            unlockMusic
-        );
-
-        fadeIn();
-
-    }
-
-    music.addEventListener(
-        "play",
-        onMusicPlaying
-    );
-
-    music.addEventListener("pause", () => {
-
-        clearInterval(fadeTimer);
-
-        control.classList.remove("playing");
-
-        status.textContent = "PAUSED";
-
-    });
-
-    music.addEventListener("error", () => {
-
-        clearInterval(fadeTimer);
-
-        control.classList.remove("playing");
-
-        status.textContent = "AUDIO UNAVAILABLE";
-
-        document.removeEventListener(
-            "click",
-            unlockMusic
-        );
-
-    });
-
-    // Music toggle
-
-    control.addEventListener("click", () => {
-
-        if (music.paused) {
-
-            music.volume = 0;
-            playMusic();
-
-        } else {
-
-            music.pause();
-
-        }
-
-    });
-
-    // Browser autoplay fallback
-
-    function unlockMusic(event) {
-
-        if (control.contains(event.target)) return;
-
-        if (music.paused) {
-
-            playMusic();
-
-        }
-
-    }
-
-    // Immediate autoplay
+    // Start immediately
 
     if (config.autoplay) {
 
-        if (!music.paused) {
-
-            onMusicPlaying();
-
-        } else {
-
-            playMusic().then(success => {
-
-                if (!success && !music.error) {
-
-                    document.addEventListener(
-                        "click",
-                        unlockMusic
-                    );
-
-                }
-
-            });
-
-        }
+        playMusic();
 
     } else {
 
         music.pause();
-        status.textContent = "CLICK TO PLAY";
+
+        updateStatus("AUDIO // DISABLED");
 
     }
 
@@ -473,7 +400,7 @@ function initializeEffects() {
 
     }
 
-    // Mouse click ripple
+    // Cyberpunk click ripple
 
     if (CONFIG.Effects.rippleEnabled) {
 
