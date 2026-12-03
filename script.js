@@ -1,33 +1,106 @@
-﻿const CONFIG = {
- Background: { interval: 400, transition: 100, shuffle: true, brightness: 0.65, saturation: 0.85, parallaxStrength: 15 },
- Music: { volume: 1.0, autoplay: true, loop: true },
- Effects: { rippleEnabled: true, parallaxEnabled: true, glitchEnabled: true, scanlinesEnabled: true, cornerFrameEnabled: true, liquidWaveEnabled: true }
+﻿'use strict';
+const CONFIG = {
+    Background: { interval: 400, transition: 100, shuffle: true, brightness: 0.65, saturation: 0.85, parallaxStrength: 15 },
+    Music: { volume: 1.0, autoplay: true, loop: true },
+    Effects: { rippleEnabled: true, parallaxEnabled: true, glitchEnabled: true, scanlinesEnabled: true, cornerFrameEnabled: true, liquidWaveEnabled: true }
 };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-function initializeHUD() {
- for (const [key, name] of [['scanlinesEnabled','scanlines'],['cornerFrameEnabled','corners'],['liquidWaveEnabled','liquid'],['glitchEnabled','glitch']]) document.body.classList.toggle(name, CONFIG.Effects[key]);
-}
+
 async function initializeBackground() {
- const c = CONFIG.Background;
- const photos = typeof PHOTO_LIST !== 'undefined' ? [...PHOTO_LIST] : [];
- if(c.shuffle) for(let i=photos.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[photos[i],photos[j]]=[photos[j],photos[i]];}
- const layers = [0,1].map(()=>{const el=document.createElement('div');el.className='cinematic-background';el.style.transitionDuration=`${Math.max(0,Math.min(c.transition,c.interval))}ms`;el.style.filter=`brightness(${c.brightness}) saturate(${c.saturation})`;document.querySelector('.background').append(el);return el;});
- let cursor=0,active=0,timer, busy=false;
- // A bounded look-ahead cache prevents decoding every full-size photo at once.
- const cache=new Map();
- function load(src){if(!cache.has(src)) cache.set(src,(async()=>{const img=new Image();img.src=src;try{await img.decode();return img;}catch(e){console.warn('[BACKGROUND] Skipped',src,e);return null;}})());return cache.get(src);}
- async function advance(){if(busy||document.hidden||!photos.length)return;busy=true;try{for(let tries=0;tries<photos.length;tries++){const src=photos[cursor++%photos.length];const img=await load(src);cache.delete(src);if(!img)continue;const next=1-active;layers[next].style.backgroundImage=`url(${JSON.stringify(src)})`;layers[next].classList.add('active');layers[active].classList.remove('active');active=next;for(let n=0;n<2;n++)load(photos[(cursor+n)%photos.length]);break;}}finally{busy=false;}}
- function schedule(){clearInterval(timer);if(!document.hidden&&!reducedMotion.matches)timer=setInterval(advance,Math.max(100,c.interval));}
- await advance();schedule();document.addEventListener('visibilitychange',schedule);reducedMotion.addEventListener('change',schedule);
+    const config = CONFIG.Background;
+    const layers = [...document.querySelectorAll('.scene')];
+    const photos = typeof PHOTO_LIST !== 'undefined' && Array.isArray(PHOTO_LIST) ? [...PHOTO_LIST] : [];
+    if (config.shuffle) {
+        for (let i = photos.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [photos[i], photos[j]] = [photos[j], photos[i]];
+        }
+    }
+    const load = src => new Promise(resolve => {
+        const img = new Image();
+        img.onload = async () => { try { await img.decode(); } catch (_) {} resolve(src); };
+        img.onerror = () => { console.warn('Missing photo:', src); resolve(null); };
+        img.src = src;
+    });
+    layers.forEach(layer => {
+        layer.style.transition = `opacity ${config.transition}ms linear`;
+        layer.style.filter = `brightness(${config.brightness}) saturate(${config.saturation})`;
+    });
+    const images = (await Promise.all(photos.map(load))).filter(Boolean);
+    if (!images.length) { console.warn('No background photos loaded'); return; }
+    const setImage = (layer, src) => { layer.style.backgroundImage = `url(${JSON.stringify(src)})`; };
+    let index = 0, active = 0;
+    setImage(layers[0], images[0]);
+    layers[0].classList.add('active');
+    if (images.length < 2) return;
+    setInterval(() => {
+        if (document.hidden || reducedMotion.matches) return;
+        index = (index + 1) % images.length;
+        const next = 1 - active;
+        setImage(layers[next], images[index]);
+        layers[next].classList.add('active');
+        layers[active].classList.remove('active');
+        active = next;
+    }, Math.max(config.interval, config.transition + 20));
 }
-function initializeMusic(){const audio=document.getElementById('bgMusic'),hud=document.querySelector('.audio-status'),status=document.getElementById('musicStatus');
- const set=(text,playing=false,error=false)=>{status.textContent=text;hud.classList.toggle('online',playing);hud.classList.toggle('error',error);};
- audio.volume=Math.max(0,Math.min(1,CONFIG.Music.volume));audio.loop=CONFIG.Music.loop;audio.autoplay=CONFIG.Music.autoplay;
- audio.addEventListener('playing',()=>set('NOW PLAYING // DAYGLOW',true));audio.addEventListener('pause',()=>set('AUDIO // OFFLINE',false,true));audio.addEventListener('waiting',()=>set('AUDIO // BUFFERING'));audio.addEventListener('stalled',()=>set('AUDIO // BUFFERING'));audio.addEventListener('ended',()=>set('AUDIO // OFFLINE',false,true));audio.addEventListener('error',()=>{set('AUDIO // FILE ERROR',false,true);console.error('[AUDIO]',audio.error);});
- if(CONFIG.Music.autoplay)audio.play().catch(error=>{set(error.name==='NotAllowedError'?'AUDIO // AUTOPLAY BLOCKED':'AUDIO // FILE ERROR',false,true);console.warn('[AUDIO]',error.name,error.message);});else{audio.pause();set('AUDIO // OFFLINE');}
- // Decorative CSS activity bars, not an audio frequency spectrum.
+
+function initializeMusic() {
+    const music = document.querySelector('#bgMusic');
+    const hud = document.querySelector('.audio-status');
+    const status = document.querySelector('#musicStatus');
+    const config = CONFIG.Music;
+    function update(message, online = false, error = false) {
+        status.textContent = message;
+        hud.classList.toggle('online', online);
+        hud.classList.toggle('error', error);
+    }
+    music.volume = Math.max(0, Math.min(1, config.volume));
+    music.loop = config.loop;
+    music.autoplay = config.autoplay;
+    music.muted = false;
+    music.addEventListener('playing', () => update('NOW PLAYING // DAYGLOW', true));
+    music.addEventListener('pause', () => update('AUDIO // OFFLINE'));
+    music.addEventListener('waiting', () => update('AUDIO // BUFFERING'));
+    music.addEventListener('error', () => update('AUDIO // FILE ERROR', false, true));
+    if (config.autoplay) {
+        music.play().then(() => update('NOW PLAYING // DAYGLOW', true)).catch(error => {
+            update(error.name === 'NotAllowedError' ? 'AUDIO // AUTOPLAY BLOCKED' : 'AUDIO // FILE ERROR', false, true);
+            console.warn('Audio:', error.message);
+        });
+    } else { music.pause(); update('AUDIO // DISABLED'); }
 }
-function initializeParallax(){let pending=false,x=0,y=0;document.addEventListener('pointermove',e=>{if(reducedMotion.matches||e.pointerType==='touch')return;x=(e.clientX/innerWidth-.5)*CONFIG.Background.parallaxStrength;y=(e.clientY/innerHeight-.5)*CONFIG.Background.parallaxStrength;if(!pending){pending=true;requestAnimationFrame(()=>{document.documentElement.style.setProperty('--mouse-x',`${x}px`);document.documentElement.style.setProperty('--mouse-y',`${y}px`);pending=false;});}},{passive:true});}
-function initializeRipple(){document.addEventListener('pointerdown',e=>{if(reducedMotion.matches)return;const r=document.createElement('span');r.className='ripple';r.style.left=`${e.clientX}px`;r.style.top=`${e.clientY}px`;document.body.append(r);r.addEventListener('animationend',()=>r.remove(),{once:true});setTimeout(()=>r.remove(),900);},{passive:true});}
-function initializeEffects(){if(CONFIG.Effects.parallaxEnabled)initializeParallax();if(CONFIG.Effects.rippleEnabled)initializeRipple();}
-initializeHUD();initializeBackground();initializeMusic();initializeEffects();
+
+function initializeEffects() {
+    const e = CONFIG.Effects;
+    document.body.classList.toggle('scanlines', e.scanlinesEnabled);
+    document.body.classList.toggle('glitch', e.glitchEnabled);
+    document.body.classList.toggle('liquid', e.liquidWaveEnabled);
+    document.body.classList.toggle('no-corners', !e.cornerFrameEnabled);
+    if (e.parallaxEnabled) document.addEventListener('pointermove', event => {
+        if (reducedMotion.matches) return;
+        const strength = CONFIG.Background.parallaxStrength;
+        document.documentElement.style.setProperty('--mouse-x', `${(event.clientX / innerWidth - .5) * strength}px`);
+        document.documentElement.style.setProperty('--mouse-y', `${(event.clientY / innerHeight - .5) * strength}px`);
+    });
+    if (e.rippleEnabled) document.addEventListener('pointerdown', event => {
+        if (reducedMotion.matches) return;
+        const ripple = document.createElement('div');
+        ripple.className = 'ripple';
+        ripple.style.left = `${event.clientX}px`;
+        ripple.style.top = `${event.clientY}px`;
+        document.body.append(ripple);
+        setTimeout(() => ripple.remove(), 800);
+    });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const portrait = document.querySelector('#portrait');
+    function fallback() {
+        if (!portrait.dataset.fallback) { portrait.dataset.fallback = '1'; portrait.src = 'image.jpg'; }
+    }
+    portrait.addEventListener('error', fallback);
+    if (portrait.complete && !portrait.naturalWidth) fallback();
+    initializeMusic();
+    initializeEffects();
+    initializeBackground().catch(console.error);
+});
